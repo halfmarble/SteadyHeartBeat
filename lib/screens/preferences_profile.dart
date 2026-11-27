@@ -542,10 +542,8 @@ class _AboutSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Build number from kBuildNumber (auto-written by the Xcode build phase, the
-    // same source as the home header badge — so they can't disagree). "+" marks
-    // a build with the paid module compiled in, shown in both places or neither.
-    final plus = context.read<WorkoutProvider>().plus.available;
-    final version = '1.0.0 ($kBuildNumber${plus ? '+' : ''})';
+    // same source as the home header badge — so they can't disagree).
+    const version = '1.0.0 ($kBuildNumber)';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [

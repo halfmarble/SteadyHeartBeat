@@ -44,11 +44,10 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(width: 6),
             // kBuildNumber is auto-written by the Xcode "build number" build
             // phase before each iOS build, so it always matches the installed
-            // build. The About line uses the same const. "+" marks a build with
-            // the Plus module compiled in, so a free-core install and a plus
-            // install of the same build number are distinguishable at a glance.
+            // build. The About line uses the same const, and both read exactly
+            // as App Store Connect names the build.
             Text(
-              'b$kBuildNumber${context.read<WorkoutProvider>().plus.available ? '+' : ''}',
+              'b$kBuildNumber',
               style: const TextStyle(
                   fontSize: 10, color: Colors.white54, fontWeight: FontWeight.w400),
             ),

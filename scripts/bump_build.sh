@@ -24,9 +24,12 @@
 set -e
 
 # ${SRCROOT} is the ios/ folder when invoked from Xcode. When run standalone,
-# fall back to the script's parent's parent (the repo root).
+# fall back to the script's parent's parent (the repo root). Step up from
+# ios/ to the repo root only when ROOT has no pubspec.yaml of its own: a
+# checkout nested inside another Flutter project (whose parent also has lib/)
+# must sync its own files, not its parent's.
 ROOT="${SRCROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
-[ -d "$ROOT/../lib" ] && ROOT="$ROOT/.."
+[ ! -f "$ROOT/pubspec.yaml" ] && [ -d "$ROOT/../lib" ] && ROOT="$ROOT/.."
 PUBSPEC="$ROOT/pubspec.yaml"
 FILE="$ROOT/lib/build_info.dart"
 

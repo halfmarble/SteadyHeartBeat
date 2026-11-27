@@ -19,7 +19,7 @@ class IapService {
 
   /// Localized products for sale, each `{id, title, description, price}`.
   /// Empty when StoreKit is unreachable or the products aren't configured yet
-  /// (pre-ASC) — callers fall back to "not available yet" copy.
+  /// (pre-ASC) — callers say the store could not be reached.
   Future<List<Map<String, dynamic>>> products() async {
     final result = await _method.invokeMethod<List<dynamic>>('products');
     return (result ?? const [])
