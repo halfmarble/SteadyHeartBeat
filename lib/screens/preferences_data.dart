@@ -5,13 +5,14 @@ part of 'preferences_screen.dart';
 /// `part` of preferences_screen.dart (see preferences_sections.dart for why).
 /// This is the export / erase / donate surface: the one place the app
 /// deliberately moves data out of its protected storage, and only on an
-/// explicit tap. See DATA_PORTABILITY.md and docs/DATA_PRIVACY.md before
+/// explicit tap. See the data-portability notes and docs/DATA_PRIVACY.md before
 /// changing anything here.
 
 /// Lets the owner exercise their data rights: export a complete, plaintext copy
 /// off-device via the system share sheet, or erase everything stored on the
 /// device. The export is the one place the app deliberately moves data out of
-/// its protected storage, and only on an explicit tap — see DATA_PORTABILITY.md.
+/// its protected storage, and only on an explicit tap — see the
+/// data-portability notes.
 class _YourDataSection extends StatefulWidget {
   const _YourDataSection({required this.provider});
   final WorkoutProvider provider;
@@ -34,7 +35,7 @@ class _YourDataSectionState extends State<_YourDataSection> {
 
   Future<void> _export() async {
     // Let the owner choose a plaintext copy (usable anywhere) or an anonymized
-    // research donation. See DATA_PORTABILITY.md.
+    // research donation. See the data-portability notes.
     final choice = await showCupertinoModalPopup<String>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(

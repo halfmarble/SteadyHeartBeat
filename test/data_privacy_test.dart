@@ -196,7 +196,7 @@ void main() {
         'fl_chart', 'path_provider', 'wakelock_plus', 'url_launcher',
         // share_plus: presents the OS share sheet for the user-initiated data
         // export. Vetted local-only — it invokes UIActivityViewController and
-        // has no network access of its own. See DATA_PORTABILITY.md.
+        // has no network access of its own. See the data-portability notes.
         'share_plus',
       };
 

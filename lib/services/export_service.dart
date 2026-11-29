@@ -17,7 +17,7 @@ import 'session_storage_service.dart';
 /// the app, so there is nothing for encryption to defend. The owner is trusted
 /// to store the file somewhere they trust. For the rationale — and why donating
 /// to OpenBioenergyGauge needs anonymisation rather than encryption — see
-/// DATA_PORTABILITY.md.
+/// the data-portability notes.
 class ExportService {
   /// Bumped if the bundle shape changes, so a consumer can branch on it.
   static const schemaVersion = '1.0';
