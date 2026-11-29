@@ -12,6 +12,7 @@ import '../services/session_summary.dart';
 import '../services/health_profile_store.dart';
 import '../services/health_import_service.dart';
 import '../services/iap_service.dart';
+import '../services/typed_prefs.dart';
 import '../constants.dart';
 import '../plus_api.dart';
 import '../plus_binding.dart';
@@ -511,49 +512,54 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The synchronous half of [_loadPrefs]: the stored settings into memory.
   void _readPrefs(SharedPreferences prefs) {
-    announceIntervalSeconds = prefs.getInt('announceInterval') ?? 60;
-    deltaAnnounceEnabled = prefs.getBool('deltaAnnounceEnabled') ?? false;
-    deltaThreshold = prefs.getInt('deltaThreshold') ?? 10;
-    welcomeEnabled = prefs.getBool('welcomeEnabled') ?? true;
-    chartHaptics = prefs.getBool('chartHaptics') ?? true;
+    announceIntervalSeconds = prefs.typed<int>('announceInterval') ?? 60;
+    deltaAnnounceEnabled = prefs.typed<bool>('deltaAnnounceEnabled') ?? false;
+    deltaThreshold = prefs.typed<int>('deltaThreshold') ?? 10;
+    welcomeEnabled = prefs.typed<bool>('welcomeEnabled') ?? true;
+    chartHaptics = prefs.typed<bool>('chartHaptics') ?? true;
     // Restore the persisted trends cache so the first hub open after launch is
     // instant (a trailing partial pull then refreshes it). Ignore a corrupt blob.
-    final tc = prefs.getString('trendsCache');
+    final tc = prefs.typed<String>('trendsCache');
     if (tc != null) {
       try {
         final decoded = jsonDecode(tc) as Map<String, dynamic>;
         trendsCache = decoded.map((k, v) => MapEntry(
             k,
             [for (final e in v as List) Map<String, dynamic>.from(e as Map)]));
-        _trendsCachedAt = prefs.getInt('trendsCachedAt');
+        _trendsCachedAt = prefs.typed<int>('trendsCachedAt');
       } catch (_) {
         trendsCache = null;
       }
     }
-    zoneCoachingEnabled = prefs.getBool('zoneCoachingEnabled') ?? false;
-    targetZone = prefs.getInt('targetZone') ?? 0;
-    boxingRoundsEnabled = prefs.getBool('boxingRoundsEnabled') ?? false;
-    roundSecs = prefs.getInt('roundSecs') ?? 180;
-    restSecs = prefs.getInt('restSecs') ?? 60;
-    totalRounds = prefs.getInt('totalRounds') ?? 12;
-    roundWarnEnabled = prefs.getBool('roundWarnEnabled') ?? true;
+    zoneCoachingEnabled = prefs.typed<bool>('zoneCoachingEnabled') ?? false;
+    targetZone = prefs.typed<int>('targetZone') ?? 0;
+    boxingRoundsEnabled = prefs.typed<bool>('boxingRoundsEnabled') ?? false;
+    roundSecs = prefs.typed<int>('roundSecs') ?? 180;
+    restSecs = prefs.typed<int>('restSecs') ?? 60;
+    totalRounds = prefs.typed<int>('totalRounds') ?? 12;
+    roundWarnEnabled = prefs.typed<bool>('roundWarnEnabled') ?? true;
     plus.loadPrefs(prefs);
-    useImperial = prefs.getBool('useImperial') ?? true;
-    saveToHealth = prefs.getBool('saveToHealth') ?? true;
-    final wt = prefs.getString('workoutType') ?? 'boxing';
+    useImperial = prefs.typed<bool>('useImperial') ?? true;
+    saveToHealth = prefs.typed<bool>('saveToHealth') ?? true;
+    final wt = prefs.typed<String>('workoutType') ?? 'boxing';
     selectedWorkoutType = WorkoutType.values.firstWhere(
       (t) => t.hkKey == wt, orElse: () => WorkoutType.boxing);
   }
 
   Future<void> _loadPrefs() async {
     try {
-      final SharedPreferences prefs;
+      SharedPreferences? prefs;
       try {
         prefs = await SharedPreferences.getInstance();
         _readPrefs(prefs);
+      } catch (e) {
+        // The type only: a message can quote a stored value.
+        debugPrint('WorkoutProvider: reading settings failed (${e.runtimeType})');
       } finally {
         _prefsRead.complete();
       }
+      // Never skipped: a skipped health load leaves the store unread and unheld,
+      // and the next health save writes the defaults over the stored profile.
       await _loadHealthProfile(prefs);
     } finally {
       _healthLoaded.complete();
@@ -586,16 +592,28 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The health half of [_loadPrefs]: HealthProfileStore into memory, then the
   /// migrated copy written back. [_healthLoaded] completes after it.
-  Future<void> _loadHealthProfile(SharedPreferences prefs) async {
+  Future<void> _loadHealthProfile(SharedPreferences? prefs) async {
     // Personal health data lives in the backup-excluded HealthProfileStore, not
     // shared_preferences. Each field falls back to its legacy prefs key so
     // existing installs migrate seamlessly; _stripLegacyHealthPrefs() (below)
     // then clears those keys out of the backed-up NSUserDefaults plist.
     // A stored profile it cannot read holds every save until the next launch.
     final health = await HealthProfileStore.load(holdSavesOnReadError: true);
-    int? hInt(String k) => (health[k] as num?)?.toInt() ?? prefs.getInt(k);
-    double? hDouble(String k) => (health[k] as num?)?.toDouble() ?? prefs.getDouble(k);
-    String? hString(String k) => health[k] as String? ?? prefs.getString(k);
+    // A store value of the wrong type counts as unset, like a prefs one.
+    int? hInt(String k) {
+      final v = health[k];
+      return v is num ? v.toInt() : prefs?.typed<int>(k);
+    }
+    double? hDouble(String k) {
+      final v = health[k];
+      if (v is num) return v.toDouble();
+      final legacy = prefs?.get(k); // an int here is still the number
+      return legacy is num ? legacy.toDouble() : null;
+    }
+    String? hString(String k) {
+      final v = health[k];
+      return v is String ? v : prefs?.typed<String>(k);
+    }
 
     dangerZoneThreshold = hInt('dangerZoneThreshold') ?? 175;
     // Restore Health-derived zones from last session
@@ -632,7 +650,9 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     // ONLY once the excluded write has landed — otherwise we'd drop the sole
     // surviving copy. If the store is unavailable, the legacy keys stay and the
     // next launch retries.
-    if (await _writeHealthProfile()) {
+    // Without prefs there is nothing to migrate: no write-back, which would
+    // store defaults where a legacy value still waits for the next launch.
+    if (prefs != null && await _writeHealthProfile()) {
       await _stripLegacyHealthPrefs(prefs);
     }
   }
