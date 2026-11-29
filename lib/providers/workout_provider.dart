@@ -591,7 +591,8 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     // shared_preferences. Each field falls back to its legacy prefs key so
     // existing installs migrate seamlessly; _stripLegacyHealthPrefs() (below)
     // then clears those keys out of the backed-up NSUserDefaults plist.
-    final health = await HealthProfileStore.load();
+    // A stored profile it cannot read holds every save until the next launch.
+    final health = await HealthProfileStore.load(holdSavesOnReadError: true);
     int? hInt(String k) => (health[k] as num?)?.toInt() ?? prefs.getInt(k);
     double? hDouble(String k) => (health[k] as num?)?.toDouble() ?? prefs.getDouble(k);
     String? hString(String k) => health[k] as String? ?? prefs.getString(k);
