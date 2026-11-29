@@ -94,6 +94,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Passing null clears the manual age (and the derived zones, unless
   /// HealthKit later provides them).
   Future<void> setManualAge(int? age) async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     if (age != null && age >= 1 && age <= 120) {
       manualAge = age;
       healthAge = age;
@@ -133,6 +134,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Sets the manual sex override. 'female'/'male' set it; anything else (null,
   /// 'auto') clears the override and falls back to HealthKit.
   Future<void> setManualSex(String? sex) async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     if (sex == 'female' || sex == 'male') {
       manualSex = sex;
       await _saveHealthProfile();
@@ -232,6 +234,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _setManualMetric(
       double? value, void Function(double?) assign) async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     assign(value);
     _safeNotify();
     await _saveHealthProfile();
@@ -325,11 +328,18 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// for good). See [whenPrefsRead].
   final Completer<void> _prefsRead = Completer<void>();
 
+  /// Completes once [_loadPrefs] has read HealthProfileStore into memory and
+  /// written the migrated copy back (also if that throws). Every health-profile
+  /// writer waits for it before it changes a field: [_saveHealthProfile]
+  /// rewrites the whole file from memory, so a write before the load drops the
+  /// other stored fields, and the load would undo a change made before it.
+  final Completer<void> _healthLoaded = Completer<void>();
+
   /// Runs [apply] now if the stored settings are in memory, else once they
   /// are. Every setter whose value [savePrefs] persists goes through this, the
   /// Plus module's too, except [setAnnounceInterval], which awaits the read
   /// itself (the manual health-profile setters write HealthProfileStore
-  /// instead, and do not): a tap applied before the launch
+  /// instead, and wait for [_healthLoaded]): a tap applied before the launch
   /// read would be overwritten by it, and its save would write
   /// announceInterval's default (the save's first key) over the stored value.
   void whenPrefsRead(void Function() apply) {
@@ -536,14 +546,47 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _loadPrefs() async {
-    final SharedPreferences prefs;
     try {
-      prefs = await SharedPreferences.getInstance();
-      _readPrefs(prefs);
+      final SharedPreferences prefs;
+      try {
+        prefs = await SharedPreferences.getInstance();
+        _readPrefs(prefs);
+      } finally {
+        _prefsRead.complete();
+      }
+      await _loadHealthProfile(prefs);
     } finally {
-      _prefsRead.complete();
+      _healthLoaded.complete();
     }
+    // The store/strip awaits in _loadHealthProfile push this notify past the
+    // synchronous window; guard against the provider having been disposed in
+    // the meantime.
+    if (_disposed) return;
+    _safeNotify();
+    await _tts.init();
+    // Recover any in-progress workout that didn't get a clean save (app killed,
+    // OOM, force-quit) by computing a summary from the last persisted snapshot.
+    await _recoverOrphanSession();
+    // Seed the session count so the Export / Delete-All buttons start in the
+    // correct enabled/disabled state.
+    refreshSessionCount();
+    // If we have no persisted health zones, try a silent HealthKit fetch now.
+    // This works if the user previously granted HealthKit access; silently
+    // no-ops if not yet authorized.
+    if (healthAge == null) _tryFetchHealthProfile();
+    // Always refresh Watch-derived metrics on startup — they change nightly
+    _fetchRecentHRV();
+    _fetchRestingHR();
+    _fetchVO2Max();
+    _fetchBodyMass();
+    // Greet the user — confirms the voice and the AirPods route, and nudges
+    // them to connect the buds if they aren't.
+    _maybeSpeakWelcome();
+  }
 
+  /// The health half of [_loadPrefs]: HealthProfileStore into memory, then the
+  /// migrated copy written back. [_healthLoaded] completes after it.
+  Future<void> _loadHealthProfile(SharedPreferences prefs) async {
     // Personal health data lives in the backup-excluded HealthProfileStore, not
     // shared_preferences. Each field falls back to its legacy prefs key so
     // existing installs migrate seamlessly; _stripLegacyHealthPrefs() (below)
@@ -588,32 +631,9 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     // ONLY once the excluded write has landed — otherwise we'd drop the sole
     // surviving copy. If the store is unavailable, the legacy keys stay and the
     // next launch retries.
-    if (await _saveHealthProfile()) {
+    if (await _writeHealthProfile()) {
       await _stripLegacyHealthPrefs(prefs);
     }
-    // The store/strip awaits above push this notify past the synchronous window;
-    // guard against the provider having been disposed in the meantime.
-    if (_disposed) return;
-    _safeNotify();
-    await _tts.init();
-    // Recover any in-progress workout that didn't get a clean save (app killed,
-    // OOM, force-quit) by computing a summary from the last persisted snapshot.
-    await _recoverOrphanSession();
-    // Seed the session count so the Export / Delete-All buttons start in the
-    // correct enabled/disabled state.
-    refreshSessionCount();
-    // If we have no persisted health zones, try a silent HealthKit fetch now.
-    // This works if the user previously granted HealthKit access; silently
-    // no-ops if not yet authorized.
-    if (healthAge == null) _tryFetchHealthProfile();
-    // Always refresh Watch-derived metrics on startup — they change nightly
-    _fetchRecentHRV();
-    _fetchRestingHR();
-    _fetchVO2Max();
-    _fetchBodyMass();
-    // Greet the user — confirms the voice and the AirPods route, and nudges
-    // them to connect the buds if they aren't.
-    _maybeSpeakWelcome();
   }
 
   /// Speaks a short welcome at launch (once), from the corpus, through the
@@ -681,6 +701,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _tryFetchHealthProfile() async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     final profile = await _workout.getHealthProfile();
     if (profile == null) return;
     // Sex is independent of DOB — read it whether or not zones are available.
@@ -794,6 +815,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// [healthRefreshError] so it can show progress and surface a denied-access
   /// message without disturbing the authorize-access section.
   Future<void> refreshHealthData() async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     healthRefreshPending = true;
     healthRefreshError = null;
     notifyListeners();
@@ -835,7 +857,14 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// value (e.g. age) doesn't leave stale zones to be reloaded next launch.
   /// Returns true if the write to the excluded store landed — callers use this
   /// to decide whether the legacy backed-up copy can be safely dropped.
+  /// Waits for the launch load ([_healthLoaded]), which itself writes through
+  /// [_writeHealthProfile].
   Future<bool> _saveHealthProfile() async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
+    return _writeHealthProfile();
+  }
+
+  Future<bool> _writeHealthProfile() async {
     // (The retired self-reported-conditions key is deliberately absent: the
     // full-map rewrite drops any legacy 'healthConditions' value from the
     // store on the first save after the feature's removal.)
@@ -891,6 +920,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// from the user's own Health data on the next read — that store is theirs, not
   /// ours, and isn't touched here.)
   Future<int> clearAllData() async {
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     final removed = await SessionStorageService.deleteAll();
     await HealthProfileStore.clear();
     final prefs = await SharedPreferences.getInstance();
@@ -1170,6 +1200,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     // Pull age-based HR zones from HealthKit DOB.
+    if (!_healthLoaded.isCompleted) await _healthLoaded.future;
     final profile = await _workout.getHealthProfile();
     if (profile != null && profile['available'] == true) {
       healthAge = profile['age'] as int?;
