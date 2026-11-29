@@ -320,6 +320,28 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// point to assert post-load state rather than racing the async constructor.
   late final Future<void> initialized;
 
+  /// Completes once [_loadPrefs] has read the stored settings into memory, the
+  /// first step of the load (also if that read throws, so a tap is never held
+  /// for good). See [whenPrefsRead].
+  final Completer<void> _prefsRead = Completer<void>();
+
+  /// Runs [apply] now if the stored settings are in memory, else once they
+  /// are. Every setter whose value [savePrefs] persists goes through this, the
+  /// Plus module's too, except [setAnnounceInterval], which awaits the read
+  /// itself (the manual health-profile setters write HealthProfileStore
+  /// instead, and do not): a tap applied before the launch
+  /// read would be overwritten by it, and its save would write
+  /// announceInterval's default (the save's first key) over the stored value.
+  void whenPrefsRead(void Function() apply) {
+    if (_prefsRead.isCompleted) {
+      apply();
+      return;
+    }
+    _prefsRead.future.then((_) {
+      if (!_disposed) apply();
+    });
+  }
+
   /// The Plus paid module — inert [NoPlusFeatures] in the public free core,
   /// the real implementation (lib/plus/) in the private repo, per the binding
   /// in plus_binding.dart. Tests inject a [plusFactory] to capture pushes.
@@ -477,8 +499,8 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _loadPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
+  /// The synchronous half of [_loadPrefs]: the stored settings into memory.
+  void _readPrefs(SharedPreferences prefs) {
     announceIntervalSeconds = prefs.getInt('announceInterval') ?? 60;
     deltaAnnounceEnabled = prefs.getBool('deltaAnnounceEnabled') ?? false;
     deltaThreshold = prefs.getInt('deltaThreshold') ?? 10;
@@ -511,6 +533,16 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     final wt = prefs.getString('workoutType') ?? 'boxing';
     selectedWorkoutType = WorkoutType.values.firstWhere(
       (t) => t.hkKey == wt, orElse: () => WorkoutType.boxing);
+  }
+
+  Future<void> _loadPrefs() async {
+    final SharedPreferences prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      _readPrefs(prefs);
+    } finally {
+      _prefsRead.complete();
+    }
 
     // Personal health data lives in the backup-excluded HealthProfileStore, not
     // shared_preferences. Each field falls back to its legacy prefs key so
@@ -602,6 +634,9 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> savePrefs() async {
+    // Not until the launch read has run (see _prefsRead): before it, the
+    // in-memory fields are still defaults. A read that threw completes it too.
+    if (!_prefsRead.isCompleted) await _prefsRead.future;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('announceInterval', announceIntervalSeconds);
     await prefs.setBool('deltaAnnounceEnabled', deltaAnnounceEnabled);
@@ -1675,6 +1710,9 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
 
   Future<void> setAnnounceInterval(int seconds) async {
+    // See whenPrefsRead; awaited here so the caller's future still covers it.
+    if (!_prefsRead.isCompleted) await _prefsRead.future;
+    if (_disposed) return;
     announceIntervalSeconds = seconds;
     notifyListeners();
     await savePrefs();
@@ -1688,22 +1726,28 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setDeltaAnnounceEnabled(bool enabled) {
-    deltaAnnounceEnabled = enabled;
-    notifyListeners();
-    savePrefs();
-    _announcePrefChange();
+    whenPrefsRead(() {
+      deltaAnnounceEnabled = enabled;
+      notifyListeners();
+      savePrefs();
+      _announcePrefChange();
+    });
   }
 
   void setWelcomeEnabled(bool enabled) {
-    welcomeEnabled = enabled;
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      welcomeEnabled = enabled;
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   void setChartHaptics(bool enabled) {
-    chartHaptics = enabled;
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      chartHaptics = enabled;
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   /// When true, a finished workout is written to Apple Health (counting toward
@@ -1712,30 +1756,36 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// device. The flag is consulted natively at workout stop; push it now so a
   /// mid-workout toggle takes effect, and it's also re-pushed at every start.
   void setSaveToHealth(bool enabled) {
-    saveToHealth = enabled;
-    notifyListeners();
-    savePrefs();
-    _workout.setSaveToHealth(enabled);
+    whenPrefsRead(() {
+      saveToHealth = enabled;
+      notifyListeners();
+      savePrefs();
+      _workout.setSaveToHealth(enabled);
+    });
   }
 
   void setZoneCoachingEnabled(bool enabled) {
-    zoneCoachingEnabled = enabled;
-    notifyListeners();
-    savePrefs();
-    if (state == MonitoringState.running) _pushZoneConfig();
-    // Channel calls are FIFO, so the forced announce lands after the new zone
-    // config and speaks with the new coaching setting applied.
-    _announcePrefChange();
+    whenPrefsRead(() {
+      zoneCoachingEnabled = enabled;
+      notifyListeners();
+      savePrefs();
+      if (state == MonitoringState.running) _pushZoneConfig();
+      // Channel calls are FIFO, so the forced announce lands after the new zone
+      // config and speaks with the new coaching setting applied.
+      _announcePrefChange();
+    });
   }
 
   /// Target training zone for coaching nudges: 0 = none (just name the zone),
   /// 1–5 = steer toward that zone with "push" / "ease off".
   void setTargetZone(int zone) {
-    targetZone = zone.clamp(0, 5);
-    notifyListeners();
-    savePrefs();
-    if (state == MonitoringState.running) _pushZoneConfig();
-    _announcePrefChange();
+    whenPrefsRead(() {
+      targetZone = zone.clamp(0, 5);
+      notifyListeners();
+      savePrefs();
+      if (state == MonitoringState.running) _pushZoneConfig();
+      _announcePrefChange();
+    });
   }
 
   /// Pushes the current zone boundaries + coaching settings to native. Called at
@@ -1761,43 +1811,55 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   // ── Boxing round timer settings ──────────────────────────────────────────
 
   void setBoxingRoundsEnabled(bool enabled) {
-    boxingRoundsEnabled = enabled;
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      boxingRoundsEnabled = enabled;
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   /// Round/rest lengths in seconds; round count (0 = unlimited).
   void setRoundSecs(int secs) {
-    roundSecs = secs.clamp(60, 300);
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      roundSecs = secs.clamp(60, 300);
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   void setRestSecs(int secs) {
-    restSecs = secs.clamp(0, 120);
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      restSecs = secs.clamp(0, 120);
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   void setTotalRounds(int rounds) {
-    totalRounds = rounds.clamp(0, 15);
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      totalRounds = rounds.clamp(0, 15);
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   void setRoundWarnEnabled(bool enabled) {
-    roundWarnEnabled = enabled;
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      roundWarnEnabled = enabled;
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   /// One-tap preset: sets round/rest lengths and round count together.
   void applyBoxingPreset({required int rounds, required int round, required int rest}) {
-    totalRounds = rounds.clamp(0, 15);
-    roundSecs = round.clamp(60, 300);
-    restSecs = rest.clamp(0, 120);
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      totalRounds = rounds.clamp(0, 15);
+      roundSecs = round.clamp(60, 300);
+      restSecs = rest.clamp(0, 120);
+      notifyListeners();
+      savePrefs();
+    });
   }
 
 
@@ -1816,16 +1878,20 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setDeltaThreshold(int bpm) {
-    deltaThreshold = bpm;
-    notifyListeners();
-    savePrefs();
-    _announcePrefChange();
+    whenPrefsRead(() {
+      deltaThreshold = bpm;
+      notifyListeners();
+      savePrefs();
+      _announcePrefChange();
+    });
   }
 
   void setWorkoutType(WorkoutType type) {
-    selectedWorkoutType = type;
-    notifyListeners();
-    savePrefs();
+    whenPrefsRead(() {
+      selectedWorkoutType = type;
+      notifyListeners();
+      savePrefs();
+    });
   }
 
   /// Deletes the just-finished session from disk, then resets to idle.
@@ -1867,11 +1933,13 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setUseImperial(bool v) {
-    useImperial = v;
-    notifyListeners();
-    savePrefs();
-    // Keep native in sync so a units change mid-workout reaches the ascent cue.
-    _workout.setUseImperial(v);
+    whenPrefsRead(() {
+      useImperial = v;
+      notifyListeners();
+      savePrefs();
+      // Keep native in sync so a units change mid-workout reaches the ascent cue.
+      _workout.setUseImperial(v);
+    });
   }
 
   void clearSaveError() {

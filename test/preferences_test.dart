@@ -164,4 +164,59 @@ void main() {
       expect(p2.selectedWorkoutType, WorkoutType.hiking);
     });
   });
+
+  // ── A tap before the launch prefs load ───────────────────────────────────
+  //
+  // The constructor starts _loadPrefs unawaited. A setter called before the
+  // load has read the stored settings must not be overwritten by the load,
+  // and its save must not run before that read (it wrote announceInterval's
+  // default, the save's first key, over the stored value).
+
+  group('setting tapped before the launch prefs load', () {
+    test('a sync setter keeps the tap and the stored settings', () async {
+      SharedPreferences.setMockInitialValues(
+          {'announceInterval': 30, 'roundSecs': 120, 'welcomeEnabled': true});
+      final p = WorkoutProvider(tts: FakeTtsService(), workout: FakeWorkoutService());
+      p.setWelcomeEnabled(false); // same turn as the constructor: not read yet
+      await p.initialized;
+      await drain();
+      final prefs = await SharedPreferences.getInstance();
+      expect(p.welcomeEnabled, false, reason: 'the tap is not undone by the load');
+      expect(prefs.getBool('welcomeEnabled'), false, reason: 'the tap is stored');
+      expect(p.announceIntervalSeconds, 30);
+      expect(prefs.getInt('announceInterval'), 30,
+          reason: 'the early save must not write the default 60');
+      expect(p.roundSecs, 120);
+      expect(prefs.getInt('roundSecs'), 120);
+    });
+
+    // Passes on the code before the fix too (its own key is the early save's
+    // first write); it guards this setter's own wait for the read.
+    test('setAnnounceInterval keeps the tap and the stored settings', () async {
+      SharedPreferences.setMockInitialValues(
+          {'announceInterval': 30, 'roundSecs': 120});
+      final p = WorkoutProvider(tts: FakeTtsService(), workout: FakeWorkoutService());
+      final done = p.setAnnounceInterval(15);
+      await p.initialized;
+      await done;
+      await drain();
+      final prefs = await SharedPreferences.getInstance();
+      expect(p.announceIntervalSeconds, 15);
+      expect(prefs.getInt('announceInterval'), 15);
+      expect(p.roundSecs, 120);
+      expect(prefs.getInt('roundSecs'), 120);
+    });
+
+    test('a save requested before the read waits for it', () async {
+      SharedPreferences.setMockInitialValues({'announceInterval': 30});
+      final p = WorkoutProvider(tts: FakeTtsService(), workout: FakeWorkoutService());
+      p.plusChanged(persist: true); // a save that no setter wraps
+      await p.initialized;
+      await drain();
+      final prefs = await SharedPreferences.getInstance();
+      expect(p.announceIntervalSeconds, 30);
+      expect(prefs.getInt('announceInterval'), 30,
+          reason: 'the save must not write the default 60 before the read');
+    });
+  });
 }
