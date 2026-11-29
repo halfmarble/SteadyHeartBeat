@@ -935,18 +935,17 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Wipes everything the app stores on-device: the workout session history and
   /// the health profile (age, sex, manual metrics, derived zones).
   /// App settings (voice, units, intervals) are intentionally kept — they aren't
-  /// health data. Resets the in-memory health state to its first-launch defaults
-  /// so the UI reflects the wipe immediately. Returns the number of sessions
+  /// health data. The in-memory health state is reset to its first-launch
+  /// defaults FIRST, before the wipe awaits anything, so the UI reflects it
+  /// immediately and a save built while the wipe runs (a setter, the save after
+  /// a HealthKit fetch) carries the defaults plus its own new or Apple Health
+  /// values, never the old ones, and cannot bring the old profile back after
+  /// the clear. Returns the number of sessions
   /// deleted. (HealthKit-derived metrics that mirror Apple Health may re-populate
   /// from the user's own Health data on the next read — that store is theirs, not
   /// ours, and isn't touched here.)
   Future<int> clearAllData() async {
     if (!_healthLoaded.isCompleted) await _healthLoaded.future;
-    final removed = await SessionStorageService.deleteAll();
-    await HealthProfileStore.clear();
-    final prefs = await SharedPreferences.getInstance();
-    await _stripLegacyHealthPrefs(prefs); // defensive: drop any un-migrated copies
-
     dangerZoneThreshold = kDefaultDangerBpm;
     manualAge = null;
     manualSex = null;
@@ -958,6 +957,13 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     manualVo2Max = null;
     manualRestingHr = null;
     manualWeightKg = null;
+    _safeNotify();
+
+    final removed = await SessionStorageService.deleteAll();
+    await HealthProfileStore.clear();
+    final prefs = await SharedPreferences.getInstance();
+    await _stripLegacyHealthPrefs(prefs); // defensive: drop any un-migrated copies
+
     sessionCount = 0;
     _safeNotify();
     return removed;
