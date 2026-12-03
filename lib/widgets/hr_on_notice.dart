@@ -24,7 +24,8 @@ Future<bool> confirmHeartRateOn(
       content: const Text(
         'SteadyHeartBeat reads your heart rate from your AirPods Pro 3. Go to '
         'Settings → [your AirPods name] → Privacy → Heart Rate and make sure '
-        'it\'s turned on.',
+        'it\'s turned on. This is the AirPods\' own sensor switch, separate '
+        'from allowing Apple Health access.',
         style: TextStyle(color: kTextMuted, fontSize: kFontMD, height: 1.45),
       ),
       actions: [

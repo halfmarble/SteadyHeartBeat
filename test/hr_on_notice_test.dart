@@ -60,6 +60,16 @@ void main() {
         find.textContaining(
             'Settings → [your AirPods name] → Privacy → Heart Rate'),
         findsOneWidget);
+    // Health access is a different switch: allowing it does not turn the
+    // AirPods' sensor on. The whole sentence is pinned: a rewording that adds
+    // a claim (such as what iOS asks next) must fail here.
+    expect(
+        find.byWidgetPredicate((w) =>
+            w is Text &&
+            (w.data ?? '').endsWith(' it\'s turned on. This is the AirPods\' '
+                'own sensor switch, separate from allowing Apple Health '
+                'access.')),
+        findsOneWidget);
     expect(answers, isEmpty);
     provider.dispose();
   });
