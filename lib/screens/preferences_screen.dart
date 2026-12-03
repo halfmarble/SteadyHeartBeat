@@ -13,6 +13,7 @@ import '../constants.dart';
 import 'import_health_screen.dart';
 import '../widgets/app_chrome.dart';
 import '../widgets/health_sheet_notice.dart';
+import '../widgets/warning_box.dart';
 
 part 'preferences_sections.dart';
 part 'preferences_data.dart';
@@ -275,6 +276,8 @@ class _AppleHealthScreen extends StatelessWidget {
       title: 'Apple Health',
       children: (provider) => [
         _HealthAuthSection(provider: provider),
+        const SizedBox(height: 24),
+        const AirPodsHeartRateNote(),
         const SizedBox(height: 32),
         _SectionHeader(title: 'SAVE WORKOUTS'),
         const SizedBox(height: 12),

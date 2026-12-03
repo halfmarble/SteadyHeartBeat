@@ -1331,7 +1331,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
             'Make sure your AirPods are in your ears.',
             'Put them back in the case, close the lid, count to 10, then open and put them in again.',
             'Swipe down from the top-right of your screen and check that Bluetooth is on.',
-            'Go to Settings → [your AirPods name] → Heart Rate and make sure it\'s turned on.',
+            'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
             'Check that both buds are charged — below 20% and some features stop working.',
           ]);
         } else {
@@ -1402,7 +1402,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
           'AirPods Pro 3 (or newer) are required — earlier AirPods don\'t have the sensor.',
           'If you have AirPods Pro 3: check your ear tip size. Try the next size up for a snugger fit — the sensor is on the tip, not the stem.',
           'Dry your ears — moisture or earwax can block the optical sensor.',
-          'Go to Settings → [your AirPods name] → Heart Rate and make sure it\'s turned on.',
+          'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
           'Take one earbud out and reseat it firmly.',
           'Give it 15 seconds — the sensor takes a moment to lock on.',
         ]);

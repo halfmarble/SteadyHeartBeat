@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants.dart';
 import '../providers/workout_provider.dart';
+import 'warning_box.dart';
 
 /// Asks before any action that can show Apple Health's permission sheet.
 ///
@@ -19,13 +20,27 @@ Future<bool> confirmHealthSheet(
       backgroundColor: kSurface,
       title: const Text('Apple Health asks only once',
           style: TextStyle(color: kTextBright, fontSize: kFontXL)),
-      content: const Text(
-        'Next, iOS shows Apple Health\'s permission screen. Tap Turn On All so '
-        'SteadyHeartBeat can read your heart rate and date of birth and save '
-        'your workouts.\n\n'
-        'If you tap Cancel or leave it off, iOS will not ask again: you would '
-        'have to turn it on in Settings.',
-        style: TextStyle(color: kTextMuted, fontSize: kFontMD, height: 1.45),
+      scrollable: true,
+      content: const Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        // The warning comes first, so that at the largest text size it is in
+        // view before Continue can be tapped.
+        children: [
+          WarningBox(
+            title: 'If you decline, iOS will not ask again',
+            body: 'Tapping Cancel or leaving anything off cannot be undone from '
+                'inside the app. To fix it later, go to Settings → Privacy & '
+                'Security → Health → SteadyHeartBeat → Turn On All.',
+          ),
+          SizedBox(height: 16),
+          Text(
+            'Next, iOS shows Apple Health\'s permission screen. Tap Turn On All so '
+            'SteadyHeartBeat can read your heart rate and date of birth and save '
+            'your workouts.',
+            style: TextStyle(color: kTextMuted, fontSize: kFontMD, height: 1.45),
+          ),
+        ],
       ),
       actions: [
         TextButton(
