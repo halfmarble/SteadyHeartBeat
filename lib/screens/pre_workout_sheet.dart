@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import '../providers/workout_provider.dart';
 import '../constants.dart';
+import '../widgets/health_sheet_notice.dart';
 import '../widgets/workout_type_icon.dart';
 
 /// Entry point for the Start Workout button. Some workout types get a
@@ -14,6 +15,9 @@ import '../widgets/workout_type_icon.dart';
 /// Start button; dismissing the sheet (swipe down) cancels without starting.
 Future<void> maybeStartWorkout(
     BuildContext context, WorkoutProvider provider) async {
+  // Starting can show Apple Health's one-time permission sheet: ask first.
+  if (!await confirmHealthSheet(context, provider)) return;
+  if (!context.mounted) return;
   switch (provider.selectedWorkoutType) {
     case WorkoutType.cycling:
       await _showZoneSheet(context, provider);

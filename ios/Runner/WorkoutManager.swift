@@ -812,16 +812,13 @@ class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDe
 
     // MARK: - Authorization
 
-    func requestAuthorization(completion: @escaping (Bool, String?) -> Void) {
-        guard HKHealthStore.isHealthDataAvailable() else {
-            completion(false, "HealthKit is not available on this device.")
-            return
-        }
-        // Notification permission is requested separately (see
-        // requestNotificationPermission) so the user isn't ambushed with two
-        // unrelated permission dialogs in a row when they tap Start.
-        let typesToShare: Set<HKSampleType> = [HKQuantityType.workoutType()]
-        let typesToRead: Set<HKObjectType> = [
+    /// The types the app shares with Apple Health. One list for the request
+    /// and for the request-status check, so the two can never disagree.
+    private var healthTypesToShare: Set<HKSampleType> { [HKQuantityType.workoutType()] }
+
+    /// The types the app reads from Apple Health (see `healthTypesToShare`).
+    private var healthTypesToRead: Set<HKObjectType> {
+        [
             // Read workouts back for the Apple Health import (session recovery).
             HKObjectType.workoutType(),
             HKQuantityType(.heartRate),
@@ -843,8 +840,65 @@ class WorkoutManager: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDe
             HKObjectType.characteristicType(forIdentifier: .dateOfBirth)!,
             HKObjectType.characteristicType(forIdentifier: .biologicalSex)!,
         ]
-        healthStore.requestAuthorization(toShare: typesToShare, read: typesToRead) { success, error in
-            DispatchQueue.main.async { completion(success, error?.localizedDescription) }
+    }
+
+    func requestAuthorization(completion: @escaping (Bool, String?) -> Void) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            completion(false, "HealthKit is not available on this device.")
+            return
+        }
+        // Notification permission is requested separately (see
+        // requestNotificationPermission) so the user isn't ambushed with two
+        // unrelated permission dialogs in a row when they tap Start.
+        let share = healthTypesToShare
+        let read = healthTypesToRead
+        // WorkoutManager is the app-lifetime singleton, so `self` is held
+        // strongly: a weak capture could drop the completion.
+        healthStore.getRequestStatusForAuthorization(toShare: share, read: read) { before, _ in
+            // The status completion runs on a background queue; the request
+            // (which may put up the sheet) is made from the main thread, as
+            // it was when the channel handler called it directly.
+            DispatchQueue.main.async {
+                let started = Date()
+                self.healthStore.requestAuthorization(toShare: share, read: read) { success, error in
+                    let ms = Int(Date().timeIntervalSince(started) * 1000)
+                    // Logged on every request: whether iOS could still show
+                    // the sheet before and after, what the request returned,
+                    // and how long it took (a few ms means no sheet was shown).
+                    // A sheet answered once (a cancel included, if iOS counts
+                    // it) reads after=unnecessary and never appears again.
+                    self.healthStore.getRequestStatusForAuthorization(toShare: share, read: read) { after, _ in
+                        let nsError = error as NSError?
+                        NSLog("[healthauth] before=\(Self.requestStatusName(before)) success=\(success ? 1 : 0) err=\(nsError?.domain ?? "none"):\(nsError?.code ?? 0) after=\(Self.requestStatusName(after)) ms=\(ms)")
+                        DispatchQueue.main.async { completion(success, error?.localizedDescription) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether Apple Health would still show its permission sheet for the
+    /// app's types: "shouldRequest", "unnecessary" or "unknown". Once the user
+    /// has answered the sheet for every type, iOS never shows it again;
+    /// requestAuthorization then returns at once with no UI, and only Settings
+    /// can change the answer.
+    func healthAuthRequestStatus(completion: @escaping (String) -> Void) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            completion("unknown")
+            return
+        }
+        healthStore.getRequestStatusForAuthorization(toShare: healthTypesToShare, read: healthTypesToRead) { status, error in
+            if let error { NSLog("[healthauth] request-status failed: \(error)") }
+            DispatchQueue.main.async { completion(Self.requestStatusName(status)) }
+        }
+    }
+
+    private static func requestStatusName(_ status: HKAuthorizationRequestStatus) -> String {
+        switch status {
+        case .shouldRequest: return "shouldRequest"
+        case .unnecessary: return "unnecessary"
+        case .unknown: return "unknown"
+        @unknown default: return "unknown"
         }
     }
 

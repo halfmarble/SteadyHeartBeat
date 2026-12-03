@@ -64,6 +64,40 @@ class _DeniedAuthWorkoutService extends _FakeWorkoutService {
   Future<bool> requestAuthorization() async => false;
 }
 
+/// Drives the "Authorize Health Access" tap: what the request returns (or
+/// throws), whether Apple Health would still show its sheet, and the profile.
+/// Starts with no date of birth, as after a denied or cancelled sheet.
+class _AuthFlowWorkoutService extends _FakeWorkoutService {
+  _AuthFlowWorkoutService({required this.granted, required this.status, this.throws = false});
+  final bool granted;
+  final bool throws;
+  String status;
+  Map<String, dynamic> profile = const {'available': false};
+  int statusCalls = 0;
+
+  @override
+  Future<bool> requestAuthorization() async {
+    if (throws) throw PlatformException(code: 'AUTH_ERROR', message: 'cancelled');
+    return granted;
+  }
+
+  @override
+  Future<String> healthAuthRequestStatus() async {
+    statusCalls++;
+    return status;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> getHealthProfile() async => profile;
+}
+
+/// Whose status query throws, as a channel can.
+class _ThrowingStatusWorkoutService extends _FakeWorkoutService {
+  @override
+  Future<String> healthAuthRequestStatus() async =>
+      throw PlatformException(code: 'X');
+}
+
 /// Returns an overnight-sourced HRV reading (native averages SDNN across the
 /// last night's whole in-bed span and tags it source 'bed').
 class _BedHrvWorkoutService extends _FakeWorkoutService {
@@ -385,6 +419,176 @@ void main() {
   });
 
   // ── Zone / max-HR derivation (load-bearing math) ─────────────────────────────
+
+  group('authorize health access', () {
+    test('sheet already answered: says iOS will not ask again, button re-checks',
+        () async {
+      // After a cancel iOS counted as an answer, requestAuthorization returns
+      // success at once with no sheet, and no date of birth comes back.
+      final fake = _AuthFlowWorkoutService(granted: true, status: 'unnecessary');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthFetchPending, false);
+      expect(provider.healthSheetAnswered, true);
+      expect(provider.healthFetchError, WorkoutProvider.healthSheetAnsweredMessage);
+      provider.dispose();
+    });
+
+    test('sheet still askable after a cancel: Try Again, not the Settings text',
+        () async {
+      final fake = _AuthFlowWorkoutService(granted: false, status: 'shouldRequest');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthSheetAnswered, false);
+      expect(provider.healthFetchError, contains('Try Again'));
+      provider.dispose();
+    });
+
+    test('a cancel iOS counted as an answer: the Settings text, not Try Again',
+        () async {
+      // Per HealthKit's header a cancelled prompt completes with success=false;
+      // if iOS also records it, the sheet can no longer appear.
+      final fake = _AuthFlowWorkoutService(granted: false, status: 'unnecessary');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthSheetAnswered, true);
+      expect(provider.healthFetchError, WorkoutProvider.healthSheetAnsweredMessage);
+      provider.dispose();
+    });
+
+    test('status unknown after a refusal: no promise that Try Again shows a sheet',
+        () async {
+      final fake = _AuthFlowWorkoutService(granted: false, status: 'unknown');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthSheetAnswered, false);
+      expect(provider.healthFetchError, isNotNull);
+      expect(provider.healthFetchError, isNot(contains('Try Again')));
+      provider.dispose();
+    });
+
+    test('a refusal still shows a message when an age is already known', () async {
+      final fake = _AuthFlowWorkoutService(granted: false, status: 'shouldRequest');
+      fake.profile = kTestHealthProfile;
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+      provider.healthAge = 40; // as if read from Apple Health earlier
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthFetchError, contains('Try Again'),
+          reason: 'a failed tap must never end with no visible result');
+      provider.dispose();
+    });
+
+    test('a native error ends the spinner and reads as not granted', () async {
+      final fake = _AuthFlowWorkoutService(
+          granted: false, status: 'shouldRequest', throws: true);
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthFetchPending, false,
+          reason: 'a thrown PlatformException must not leave the spinner up');
+      expect(provider.healthFetchError, contains('Try Again'));
+      provider.dispose();
+    });
+
+    test('access turned on in Settings: Check Again reads the date of birth',
+        () async {
+      final fake = _AuthFlowWorkoutService(granted: true, status: 'unnecessary');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+      await provider.requestHealthZones();
+      expect(provider.healthSheetAnswered, true);
+
+      fake.profile = kTestHealthProfile;
+      final callsBefore = fake.statusCalls;
+      await provider.requestHealthZones();
+
+      expect(provider.healthAge, 40);
+      expect(provider.healthFetchError, isNull);
+      expect(provider.healthSheetAnswered, false);
+      expect(fake.statusCalls, callsBefore,
+          reason: 'with a date of birth there is nothing to explain');
+      provider.dispose();
+    });
+  });
+
+  group('health sheet notice support', () {
+    test('healthSheetCanAppear: true only for shouldRequest', () async {
+      final fake = _AuthFlowWorkoutService(granted: true, status: 'shouldRequest');
+      final provider = await _makeProvider(workout: fake);
+      expect(await provider.healthSheetCanAppear(), true);
+      fake.status = 'unnecessary';
+      expect(await provider.healthSheetCanAppear(), false);
+      fake.status = 'unknown';
+      expect(await provider.healthSheetCanAppear(), false);
+      provider.dispose();
+    });
+
+    test('healthSheetCanAppear: an exception reads as false', () async {
+      final provider = await _makeProvider(workout: _ThrowingStatusWorkoutService());
+      expect(await provider.healthSheetCanAppear(), false);
+      provider.dispose();
+    });
+
+    test('healthCheckedAt is set after an answered run with no date of birth',
+        () async {
+      final fake = _AuthFlowWorkoutService(granted: true, status: 'unnecessary');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+      expect(provider.healthCheckedAt, isNull);
+      final before = DateTime.now();
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthSheetAnswered, true);
+      expect(provider.healthCheckedAt, isNotNull);
+      expect(provider.healthCheckedAt!.isBefore(before), false);
+      provider.dispose();
+    });
+
+    test('healthCheckedAt is cleared once a run gets a date of birth', () async {
+      final fake = _AuthFlowWorkoutService(granted: true, status: 'unnecessary');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+      await provider.requestHealthZones();
+      expect(provider.healthCheckedAt, isNotNull);
+
+      fake.profile = kTestHealthProfile;
+      await provider.requestHealthZones();
+
+      expect(provider.healthAge, 40);
+      expect(provider.healthCheckedAt, isNull);
+      provider.dispose();
+    });
+
+    test('healthCheckedAt stays null when the sheet can still appear', () async {
+      final fake = _AuthFlowWorkoutService(granted: false, status: 'shouldRequest');
+      final provider = await _makeProvider(workout: fake);
+      await provider.initialized;
+
+      await provider.requestHealthZones();
+
+      expect(provider.healthSheetAnswered, false);
+      expect(provider.healthCheckedAt, isNull);
+      provider.dispose();
+    });
+  });
 
   group('zone / max-HR derivation', () {
     test('age derives max HR, the five zones, and the danger threshold', () async {

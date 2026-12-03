@@ -8,6 +8,7 @@ import '../constants.dart';
 import '../utils.dart';
 import '../widgets/workout_type_icon.dart';
 import '../widgets/app_chrome.dart';
+import '../widgets/health_sheet_notice.dart';
 
 /// Imports past workouts from Apple Health as local sessions — the recovery
 /// path when session files are lost from this device (every finished workout
@@ -56,6 +57,14 @@ class _ImportHealthScreenState extends State<ImportHealthScreen> {
     final prefs = await SharedPreferences.getInstance();
     final savedMin = prefs.getInt(_minDurationPrefKey) ?? _defaultMinMins;
     final existing = await provider.existingSessionEndEpochs();
+    // Apple Health's sheet appears only once: ask before anything shows it.
+    // Not now (or a dismissed dialog) asked nothing and denied nothing: leave
+    // the screen rather than show "access denied" or a spinner that sticks.
+    final go = mounted && await confirmHealthSheet(context, provider);
+    if (!go) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     final workouts = await provider.listHealthWorkouts();
     if (!mounted) return;
     setState(() {

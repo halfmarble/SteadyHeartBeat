@@ -360,7 +360,11 @@ class _RestingMetricsSection extends StatelessWidget {
                   ),
                 )
               : FilledButton.icon(
-                  onPressed: () => provider.refreshHealthData(),
+                  onPressed: () async {
+                    if (await confirmHealthSheet(context, provider)) {
+                      provider.refreshHealthData();
+                    }
+                  },
                   icon: const Icon(CupertinoIcons.square_arrow_down, size: 18),
                   label: const Text('Read from Apple Health'),
                   style: FilledButton.styleFrom(

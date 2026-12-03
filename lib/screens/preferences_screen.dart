@@ -12,6 +12,7 @@ import '../services/donation_service.dart';
 import '../constants.dart';
 import 'import_health_screen.dart';
 import '../widgets/app_chrome.dart';
+import '../widgets/health_sheet_notice.dart';
 
 part 'preferences_sections.dart';
 part 'preferences_data.dart';

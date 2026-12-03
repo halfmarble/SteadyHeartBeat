@@ -88,8 +88,20 @@ class FakeWorkoutService extends WorkoutService {
   /// The last unit preference pushed to native (null = never pushed).
   bool? lastUseImperial;
 
+  /// What [healthAuthRequestStatus] answers.
+  String authStatus = 'unknown';
+
   @override
   Future<bool> requestAuthorization() async => true;
+  @override
+  Future<String> healthAuthRequestStatus() async => authStatus;
+  /// How many times [listHealthWorkouts] was asked for.
+  int listHealthWorkoutsCalls = 0;
+  @override
+  Future<List<Map<String, dynamic>>> listHealthWorkouts() async {
+    listHealthWorkoutsCalls++;
+    return const [];
+  }
   @override
   Future<bool> startWorkout(
           {String workoutType = 'other', int announceIntervalSeconds = 15}) async =>

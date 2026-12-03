@@ -367,6 +367,14 @@ class _HealthAuthSection extends StatelessWidget {
     // disabled with an "Authorized" label so the user can see that HK is in
     // use without an action to take.
     final authorized = provider.healthAge != null && provider.manualAge == null;
+    ButtonStyle style(bool authorized) => FilledButton.styleFrom(
+          backgroundColor: kSurface,
+          foregroundColor: kAccent,
+          side: BorderSide(color: authorized ? kTextDim : kAccent),
+          disabledBackgroundColor: kSurface,
+          disabledForegroundColor: kTextDim,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -383,6 +391,13 @@ class _HealthAuthSection extends StatelessWidget {
               style: const TextStyle(color: kAccent, fontSize: kFontBase, height: 1.4),
             ),
           ),
+          if (provider.healthSheetAnswered && provider.healthCheckedAt != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Checked at ${_hhmmss(provider.healthCheckedAt!)}: still no date of birth.',
+              style: const TextStyle(color: kTextDim, fontSize: kFontCaption, height: 1.3),
+            ),
+          ],
           const SizedBox(height: 10),
         ],
         SizedBox(
@@ -395,24 +410,35 @@ class _HealthAuthSection extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2, color: kAccent),
                   ),
                 )
-              : FilledButton(
-                  onPressed: authorized ? null : () => provider.requestHealthZones(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: kSurface,
-                    foregroundColor: kAccent,
-                    side: BorderSide(color: authorized ? kTextDim : kAccent),
-                    disabledBackgroundColor: kSurface,
-                    disabledForegroundColor: kTextDim,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(
-                    authorized
-                        ? 'Health Access Authorized'
-                        : (error != null ? 'Try Again' : 'Authorize Health Access'),
-                  ),
+              : Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: authorized
+                            ? null
+                            : () async {
+                                if (await confirmHealthSheet(context, provider)) {
+                                  provider.requestHealthZones();
+                                }
+                              },
+                        style: style(authorized),
+                        child: Text(
+                          authorized
+                              ? 'Health Access Authorized'
+                              : provider.healthSheetAnswered
+                                  ? 'Check Again'
+                                  : (error != null ? 'Try Again' : 'Authorize Health Access'),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
         ),
       ],
     );
   }
+
+  static String _hhmmss(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}'
+      ':${t.second.toString().padLeft(2, '0')}';
 }

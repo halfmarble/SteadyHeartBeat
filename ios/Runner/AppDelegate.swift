@@ -44,6 +44,9 @@ import AVFoundation
                     }
                 }
 
+            case "healthAuthRequestStatus":
+                WorkoutManager.shared.healthAuthRequestStatus { result($0) }
+
             case "startWorkout":
                 let args = call.arguments as? [String: Any]
                 let workoutType = args?["type"] as? String ?? "other"

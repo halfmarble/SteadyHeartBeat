@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show jsonEncode, jsonDecode;
 import 'dart:math' show max, min;
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -253,6 +254,24 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Health authorization state shown in Preferences
   bool healthFetchPending = false;
   String? healthFetchError; // non-null when last fetch failed
+  // True when the last authorize tap found Apple Health's permission sheet
+  // already answered: iOS will not show it again, so the button re-checks
+  // (after the user changes access in Settings) rather than promising a sheet.
+  bool healthSheetAnswered = false;
+  // When the last authorize/check run ended with the sheet answered and no
+  // date of birth; null otherwise. Lets the screen show that Check Again ran.
+  DateTime? healthCheckedAt;
+
+  /// Shown when Apple Health has no date of birth for us and will not show its
+  /// permission sheet again. Read access is private in HealthKit, so the app
+  /// cannot tell "access off" from "no date of birth": the message covers both.
+  static const healthSheetAnsweredMessage =
+      'Apple Health\'s permission screen has already been answered, so iOS will '
+      'not show it again. To let SteadyHeartBeat read your date of birth, open '
+      'Settings → Privacy & Security → Health → SteadyHeartBeat and turn on '
+      'Date of Birth (or Turn On All). If it is already on, add your date of '
+      'birth in the Health app → your profile → Health Details. Or set your age '
+      'in Preferences → You & your body.';
 
   // Independent progress/error state for the manual "Refresh from Apple Health"
   // button, so it doesn't drive the authorize-access UI's spinner.
@@ -699,26 +718,63 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Called from Preferences when the user taps "Authorize Health Access".
   /// Re-triggers HealthKit authorization and attempts to read DOB.
+  ///
+  /// iOS shows Apple Health's permission sheet only while some type is still
+  /// unanswered. Once it has been answered (Allow, Don't Allow, or a cancel iOS
+  /// counts as an answer), the request returns at once with no sheet, and only
+  /// Settings can change it. So when no date of birth comes back, the message
+  /// is chosen from whether the sheet can still appear, not from the request's
+  /// result alone.
   Future<void> requestHealthZones() async {
     healthFetchPending = true;
     healthFetchError = null;
+    healthCheckedAt = null;
     notifyListeners();
 
-    final authorized = await _workout.requestAuthorization();
-    if (!authorized) {
-      healthFetchPending = false;
-      healthFetchError = 'Health access denied. Enable in Settings → Privacy → Health → SteadyHeartBeat.';
-      notifyListeners();
-      return;
+    final authorized = await _requestHealthAccess();
+    if (authorized) await _tryFetchHealthProfile();
+
+    healthSheetAnswered = false;
+    if (!authorized || healthAge == null) {
+      final status = await _workout.healthAuthRequestStatus();
+      if (status == 'unnecessary') {
+        healthSheetAnswered = true;
+        healthFetchError = healthSheetAnsweredMessage;
+      } else if (!authorized && status == 'shouldRequest') {
+        healthFetchError = 'Apple Health access was not granted. Tap Try Again '
+            'to see the permission screen again.';
+      } else if (!authorized) {
+        healthFetchError = 'Apple Health access was not granted. Check Settings '
+            '→ Privacy & Security → Health → SteadyHeartBeat.';
+      } else {
+        healthFetchError = 'Date of birth not found. Open the Health app → your '
+            'profile → Health Details and add your date of birth.';
+      }
     }
-
-    await _tryFetchHealthProfile();
-
+    if (healthSheetAnswered) healthCheckedAt = DateTime.now();
     healthFetchPending = false;
-    if (healthAge == null) {
-      healthFetchError = 'Date of birth not found. Open the Health app → your profile → Health Details and add your date of birth.';
-    }
     notifyListeners();
+  }
+
+  /// True only while Apple Health's permission sheet can still appear
+  /// ('shouldRequest'). Any other status, or an error, reads as false.
+  Future<bool> healthSheetCanAppear() async {
+    try {
+      return await _workout.healthAuthRequestStatus() == 'shouldRequest';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [WorkoutService.requestAuthorization], with a native error (it throws a
+  /// PlatformException when HealthKit reports one) read as "not granted", so
+  /// a Preferences button never keeps its spinner up.
+  Future<bool> _requestHealthAccess() async {
+    try {
+      return await _workout.requestAuthorization();
+    } on PlatformException {
+      return false;
+    }
   }
 
   Future<void> _tryFetchHealthProfile() async {
@@ -841,7 +897,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     healthRefreshError = null;
     notifyListeners();
 
-    final authorized = await _workout.requestAuthorization();
+    final authorized = await _requestHealthAccess();
     if (!authorized) {
       healthRefreshPending = false;
       healthRefreshError = 'Health access denied. Enable in Settings → Privacy → Health → SteadyHeartBeat.';
@@ -1245,7 +1301,11 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
       // No DOB available AND we don't have cached zones from a prior session —
       // warn the user that effort %, zone time, and the danger threshold will
       // be unavailable for this workout.
-      zonesWarning = 'Heart rate zones disabled — add your date of birth in the Health app to enable.';
+      // HealthKit hides whether read access was refused, so the warning names
+      // both causes and the manual age that works without Apple Health.
+      zonesWarning = 'Heart rate zones disabled — Apple Health gave no date of '
+          'birth. Allow access in Settings → Privacy & Security → Health, add '
+          'it in the Health app, or set your age in Preferences.';
       notifyListeners();
     }
 

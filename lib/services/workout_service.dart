@@ -10,6 +10,21 @@ class WorkoutService {
     return result ?? false;
   }
 
+  /// Whether Apple Health would still show its permission sheet:
+  /// 'shouldRequest', 'unnecessary' (every type already answered: iOS will
+  /// not show the sheet again, only Settings can change the answer) or
+  /// 'unknown' (including when the native call fails).
+  Future<String> healthAuthRequestStatus() async {
+    try {
+      final result = await _method.invokeMethod<String>('healthAuthRequestStatus');
+      return result ?? 'unknown';
+    } on PlatformException {
+      return 'unknown';
+    } on MissingPluginException {
+      return 'unknown';
+    }
+  }
+
   Future<bool> startWorkout({
     String workoutType = 'other',
     int announceIntervalSeconds = 15,
