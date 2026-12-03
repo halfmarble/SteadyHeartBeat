@@ -1252,15 +1252,29 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       await _beginWorkout();
-    } catch (e) {
+    } catch (e, st) {
       // A platform-channel call threw (e.g. a native FlutterError from
       // requestAuthorization / startWorkout, or a MissingPluginException)
       // rather than returning a failure value. Route it to the same error UI
       // instead of leaving the spinner stuck on `starting`.
+      // Log what threw and where, so the cause can be read on the device: the
+      // error's type, a platform error's code and message (native error text,
+      // never a health value), and the first frame in this app's own code (a
+      // native error's top frames are Flutter's channel code). Not behind
+      // kDebugMode: the release build on the phone must log it.
+      final what =
+          e is PlatformException ? 'code=${e.code} message=${e.message}' : '$e';
+      final frames = st.toString().trim().split('\n');
+      final at = frames
+          .firstWhere((f) => f.contains('package:steady_heart_beat/'),
+              orElse: () => frames.first)
+          .replaceAll(RegExp(r'\s+'), ' ');
+      debugPrint('WorkoutProvider.start: failed (${e.runtimeType}) $what at $at');
       _setError('Something went wrong starting the workout.', [
-        'Close the app completely: swipe up from the bottom and swipe the app away.',
-        'Reopen SteadyHeartBeat and try again.',
-        'If it keeps failing, restart your iPhone.',
+        'Make sure both AirPods are in your ears.',
+        'Go to Settings → Privacy & Security → Health → SteadyHeartBeat and tap Turn On All.',
+        'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+        'Come back and tap Start Workout again.',
       ]);
     }
   }

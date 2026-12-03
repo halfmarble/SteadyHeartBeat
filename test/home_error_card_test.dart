@@ -18,6 +18,7 @@ import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interfac
 import 'package:steady_heart_beat/constants.dart';
 import 'package:steady_heart_beat/providers/workout_provider.dart';
 import 'package:steady_heart_beat/screens/home_screen.dart';
+import 'package:steady_heart_beat/services/workout_service.dart';
 
 import 'helpers/fakes.dart';
 
@@ -40,6 +41,13 @@ class _ThrowingWorkoutService extends FakeWorkoutService {
   @override
   Future<bool> requestAuthorization() async =>
       throw PlatformException(code: 'test');
+}
+
+/// Start's authorization request goes over the real channel, whose handler
+/// (mocked in the test) answers with a native error, as AppDelegate does.
+class _AuthErrorWorkoutService extends FakeWorkoutService {
+  @override
+  Future<bool> requestAuthorization() => WorkoutService().requestAuthorization();
 }
 
 /// The AirPods cannot be made this iPhone's output at Start.
@@ -358,6 +366,63 @@ void main() {
     expect(find.text('Open Settings'), findsNothing);
     _expectNoIdleViewOverflow(reports);
     await tester.runAsync(() async => workout.closeStreams());
+    await _finish(tester, provider);
+  });
+
+  testWidgets(
+      'a start that throws points to AirPods in the ears, Health access and '
+      'AirPods Heart Rate, and logs what threw', (tester) async {
+    const channel = MethodChannel('steadyheartbeat/workout');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'requestAuthorization') {
+        throw PlatformException(
+            code: 'AUTH_ERROR', message: 'Authorization request failed');
+      }
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding
+        .instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    final logs = <String>[];
+    final saved = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) {
+      if (message != null) logs.add(message);
+    };
+    late WorkoutProvider provider;
+    try {
+      provider = await _startedProvider(tester, _AuthErrorWorkoutService());
+    } finally {
+      debugPrint = saved;
+    }
+    expect(provider.state, MonitoringState.error);
+    expect(provider.errorMessage, 'Something went wrong starting the workout.');
+    // Not close, reopen and restart any more.
+    expect(provider.errorSteps, [
+      'Make sure both AirPods are in your ears.',
+      'Go to Settings → Privacy & Security → Health → SteadyHeartBeat and tap Turn On All.',
+      'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+      'Come back and tap Start Workout again.',
+    ]);
+    // One line, with the error's type, its code and message, and the app's
+    // own frame that made the call (not Flutter's channel frames above it).
+    final failed =
+        logs.where((l) => l.startsWith('WorkoutProvider.start: failed')).toList();
+    expect(failed, hasLength(1), reason: logs.join('\n'));
+    expect(failed.single, contains('(PlatformException)'));
+    expect(failed.single,
+        contains('code=AUTH_ERROR message=Authorization request failed'));
+    expect(failed.single, contains(' at '));
+    expect(failed.single,
+        contains('package:steady_heart_beat/services/workout_service.dart'));
+    expect(failed.single, isNot(contains('message_codecs.dart')));
+
+    final reports = await _pumpHome(tester, provider);
+    for (final step in provider.errorSteps.take(2)) {
+      expect(_visible(tester, find.text(step), _kSmallPhone), isTrue,
+          reason: step);
+    }
+    _expectNoIdleViewOverflow(reports);
     await _finish(tester, provider);
   });
 }
