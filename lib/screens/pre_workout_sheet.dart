@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import '../providers/workout_provider.dart';
 import '../constants.dart';
 import '../widgets/health_sheet_notice.dart';
+import '../widgets/hr_on_notice.dart';
 import '../widgets/workout_type_icon.dart';
 
 /// Entry point for the Start Workout button. Some workout types get a
@@ -15,6 +16,10 @@ import '../widgets/workout_type_icon.dart';
 /// Start button; dismissing the sheet (swipe down) cancels without starting.
 Future<void> maybeStartWorkout(
     BuildContext context, WorkoutProvider provider) async {
+  // The AirPods' Heart Rate switch has no API: ask until a reading proves it
+  // on. First, so the Health notice's "Next, iOS shows…" stays true.
+  if (!await confirmHeartRateOn(context, provider)) return;
+  if (!context.mounted) return;
   // Starting can show Apple Health's one-time permission sheet: ask first.
   if (!await confirmHealthSheet(context, provider)) return;
   if (!context.mounted) return;

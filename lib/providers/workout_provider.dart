@@ -289,6 +289,10 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   int deltaThreshold = 10;             // BPM change that triggers immediate announce
   bool welcomeEnabled = true;          // spoken welcome at app launch
   bool chartHaptics = true;            // tactile tick when scrubbing trend charts
+  // True once a live heart-rate reading has ever arrived on this install. No
+  // API reads the AirPods' Heart Rate switch, so until then each Start asks
+  // the user to check it (widgets/hr_on_notice.dart); a reading proves it on.
+  bool hrEverReceived = false;
   // Zone coaching: when on, BPM announces name the zone ("142, zone 4"); with a
   // target zone (1–5, 0 = none) they also nudge "push"/"ease off". Needs zones
   // (age/DOB) configured — no-ops otherwise.
@@ -557,6 +561,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     restSecs = prefs.typed<int>('restSecs') ?? 60;
     totalRounds = prefs.typed<int>('totalRounds') ?? 12;
     roundWarnEnabled = prefs.typed<bool>('roundWarnEnabled') ?? true;
+    hrEverReceived = prefs.typed<bool>('hrEverReceived') ?? false;
     plus.loadPrefs(prefs);
     useImperial = prefs.typed<bool>('useImperial') ?? true;
     saveToHealth = prefs.typed<bool>('saveToHealth') ?? true;
@@ -714,6 +719,17 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     await prefs.setString('workoutType', selectedWorkoutType.hkKey);
     await prefs.setBool('useImperial', useImperial);
     await prefs.setBool('saveToHealth', saveToHealth);
+  }
+
+  /// Stores [hrEverReceived] once it turns true. Fire-and-forget: a failed
+  /// write only means Start asks about the switch again after a relaunch.
+  Future<void> _saveHrEverReceived() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('hrEverReceived', true);
+    } catch (e) {
+      debugPrint('WorkoutProvider: saving hrEverReceived failed (${e.runtimeType})');
+    }
   }
 
   /// Called from Preferences when the user taps "Authorize Health Access".
@@ -1465,6 +1481,13 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
         debugPrint('WorkoutProvider: dropping out-of-range HR sample: $bpm');
       }
       return;
+    }
+
+    // A live reading proves the AirPods' Heart Rate switch is on: from now on
+    // Start no longer asks about it (widgets/hr_on_notice.dart).
+    if (!hrEverReceived) {
+      hrEverReceived = true;
+      _saveHrEverReceived();
     }
 
     if (_sessionStart == null) {
