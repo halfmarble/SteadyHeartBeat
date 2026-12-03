@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../build_info.dart';
 import '../providers/workout_provider.dart';
 import '../services/workout_service.dart';
@@ -135,6 +134,12 @@ class HomeScreen extends StatelessWidget {
 
 // ── AirPods warning dialog listener ──────────────────────────────────────────
 
+/// The AirPods start errors, whose steps show in a dialog (the idle view
+/// shows every other start error's steps itself).
+bool _isAirPodsErrorMessage(String? message) =>
+    message == 'AirPods not found!' ||
+    (message?.contains('active on this iPhone') ?? false);
+
 class _ErrorDialogListener extends StatefulWidget {
   const _ErrorDialogListener({required this.child});
   final Widget child;
@@ -162,9 +167,7 @@ class _ErrorDialogListenerState extends State<_ErrorDialogListener> {
   }
 
   bool _isAirPodsError(WorkoutProvider p) =>
-      p.state == MonitoringState.error &&
-      (p.errorMessage == 'AirPods not found!' ||
-       (p.errorMessage?.contains('active on this iPhone') ?? false));
+      p.state == MonitoringState.error && _isAirPodsErrorMessage(p.errorMessage);
 
   void _onProviderChange() {
     final p = _provider!;

@@ -900,7 +900,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     final authorized = await _requestHealthAccess();
     if (!authorized) {
       healthRefreshPending = false;
-      healthRefreshError = 'Health access denied. Enable in Settings → Privacy → Health → SteadyHeartBeat.';
+      healthRefreshError = 'Health access denied. Enable in Settings → Privacy & Security → Health → SteadyHeartBeat.';
       notifyListeners();
       return;
     }
@@ -1277,7 +1277,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
         'Open Settings on your iPhone.',
         'Tap Privacy & Security → Health.',
         'Tap SteadyHeartBeat and enable all permissions.',
-        'Come back and tap Start Monitoring again.',
+        'Come back and tap Start Workout again.',
       ]);
       return;
     }

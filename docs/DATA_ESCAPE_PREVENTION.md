@@ -52,11 +52,13 @@ exceptions dictionary in `Info.plist` (so ATS blocks cleartext by default — bu
 the real guarantee is that nothing tries to connect at all).
 
 **The one near-miss to understand:** `url_launcher` *can* open URLs, but we use it
-only to hand a URL to the OS — `app-settings:` (opens iOS Settings) and a static
-`https://halfmarble.com/...` link the user taps (opens their browser). It never
-transmits app data. See `lib/screens/preferences_screen.dart:748,1314` and
-`lib/screens/home_screen.dart:1119`. **If you add a `launchUrl` call, the URL must
-be static** — never interpolate session or health values into it.
+only to hand a URL to the OS — `app-settings:` (opens iOS Settings, from the
+notifications setting) and static `https://` links the user taps (the halfmarble
+data-policy page and the cited sources; they open the browser). It never
+transmits app data. See `_openSettings` in `lib/screens/preferences_data.dart`,
+the data-policy link in `lib/screens/preferences_profile.dart` and `CitationRow`
+in `lib/widgets/metric_explainer.dart`. **If you add a `launchUrl` call, the URL
+must be static** — never interpolate session or health values into it.
 
 **What to check on every change:**
 - No new import of an HTTP client, socket, or the `Network` framework.

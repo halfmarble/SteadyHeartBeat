@@ -41,12 +41,35 @@ class _IdleView extends StatelessWidget {
         provider.effectiveRestingHrBpm != null ||
         provider.effectiveVo2Max != null;
     final isError = provider.state == MonitoringState.error;
+    // A start error lands here, not on the chart view's error card: Start
+    // clears the chart first, and "Heart rate not detected." comes before any
+    // reading. Show its steps here, under the red line, in place of the
+    // sensor circle and the readiness metrics, so they fit on the smallest
+    // phone. The AirPods errors show theirs in a dialog instead.
+    final showSteps = isError &&
+        provider.errorSteps.isNotEmpty &&
+        !_isAirPodsErrorMessage(provider.errorMessage);
 
     if (isLandscape) {
       return Row(
         children: [
           Expanded(
-            child: Center(
+            // The steps get the wider side, so each fits on one or two lines.
+            flex: showSteps ? 3 : 1,
+            child: showSteps
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 6, 8, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(subtitle,
+                            style: const TextStyle(color: kAccent, fontSize: 14, letterSpacing: 0.3)),
+                        const SizedBox(height: 8),
+                        _ErrorSteps(provider.errorSteps),
+                      ],
+                    ),
+                  )
+                : Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -70,6 +93,7 @@ class _IdleView extends StatelessWidget {
             ),
           ),
           Expanded(
+            flex: showSteps ? 2 : 1,
             child: Center(
               child: SingleChildScrollView(
                 child: Padding(
@@ -79,7 +103,7 @@ class _IdleView extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (showMetrics) ...[
+                      if (showMetrics && !showSteps) ...[
                         _PreWorkoutMetrics(provider: provider),
                         const SizedBox(height: 20),
                       ],
@@ -98,27 +122,51 @@ class _IdleView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 40),
-        SizedBox(
-          height: 180,
-          child: Center(child: _SensorSearchIndicator(isActive: isSearching, isDisabled: !isSearching && provider.state != MonitoringState.running)),
-        ),
-        SizedBox(
-          height: 22,
-          child: provider.state == MonitoringState.idle
-              ? Center(child: _AirPodsStatusRow(provider: provider))
-              : null,
-        ),
-        SizedBox(
-          height: 30,
-          child: subtitle.isNotEmpty
-              ? Center(child: Text(subtitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: isError ? kAccent : kTextLabel, fontSize: 14, letterSpacing: 0.3)))
-              : null,
-        ),
-        const Spacer(),
-        if (showMetrics) ...[
+        if (showSteps)
+          const SizedBox(height: 16)
+        else ...[
+          const SizedBox(height: 40),
+          SizedBox(
+            height: 180,
+            child: Center(child: _SensorSearchIndicator(isActive: isSearching, isDisabled: !isSearching && provider.state != MonitoringState.running)),
+          ),
+        ],
+        if (!showSteps)
+          SizedBox(
+            height: 22,
+            child: provider.state == MonitoringState.idle
+                ? Center(child: _AirPodsStatusRow(provider: provider))
+                : null,
+          ),
+        if (showSteps)
+          // Grows when a longer message wraps, rather than clipping it.
+          Container(
+            constraints: const BoxConstraints(minHeight: 30),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: kAccent, fontSize: 14, letterSpacing: 0.3)),
+          )
+        else
+          SizedBox(
+            height: 30,
+            child: subtitle.isNotEmpty
+                ? Center(child: Text(subtitle,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: isError ? kAccent : kTextLabel, fontSize: 14, letterSpacing: 0.3)))
+                : null,
+          ),
+        if (showSteps)
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(32, 12, 32, 12),
+              child: _ErrorSteps(provider.errorSteps),
+            ),
+          )
+        else
+          const Spacer(),
+        if (showMetrics && !showSteps) ...[
           _PreWorkoutMetrics(provider: provider),
           const SizedBox(height: 20),
         ],
@@ -484,13 +532,9 @@ class _ErrorCard extends StatelessWidget {
   final String? message;
   final List<String> steps;
 
-  // True for errors the user resolves in iOS Settings (permissions). Shows an
-  // "Open Settings" button so they don't have to leave the app manually and
-  // try to remember why they left.
-  bool get _isSettingsError {
-    final m = message?.toLowerCase() ?? '';
-    return m.contains('health access') || m.contains('permission');
-  }
+  // No "Open Settings" button: on iOS 26 it opened Settings → Apps →
+  // SteadyHeartBeat, which does not list Health access. The steps name the
+  // path to it instead (Privacy & Security → Health).
 
   @override
   Widget build(BuildContext context) {
@@ -522,67 +566,74 @@ class _ErrorCard extends StatelessWidget {
                 ),
               ),
             ]),
-            if (_isSettingsError) ...[
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 40,
-                child: FilledButton(
-                  onPressed: () => launchUrl(Uri.parse('app-settings:')),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: kSurface,
-                    foregroundColor: kAccent,
-                    side: const BorderSide(color: kAccent),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text('Open Settings'),
-                ),
-              ),
-            ],
             if (steps.isNotEmpty) ...[
               const SizedBox(height: 14),
-              const Text(
-                'TRY THIS',
-                style: TextStyle(
-                  color: kTextSubtle,
-                  fontSize: kFontSM,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ...steps.asMap().entries.map((e) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 20,
-                      child: Text(
-                        '${e.key + 1}.',
-                        style: const TextStyle(
-                          color: kTextDim,
-                          fontSize: kFontMD,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        e.value,
-                        style: const TextStyle(
-                          color: kTextMuted,
-                          fontSize: kFontMD,
-                          height: 1.45,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )),
+              _ErrorSteps(steps),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// "TRY THIS" and an error's numbered steps: in [_ErrorCard], and on the idle
+/// view under a start error's red line (a start error never reaches the chart
+/// view that shows the card).
+class _ErrorSteps extends StatelessWidget {
+  const _ErrorSteps(this.steps);
+  final List<String> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: const Text(
+            'TRY THIS',
+            style: TextStyle(
+              color: kTextSubtle,
+              fontSize: kFontSM,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.0,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        // One VoiceOver stop per step ("1." and its text read together).
+        ...steps.asMap().entries.map((e) => MergeSemantics(
+          child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 20,
+                child: Text(
+                  '${e.key + 1}.',
+                  style: const TextStyle(
+                    color: kTextDim,
+                    fontSize: kFontMD,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  e.value,
+                  style: const TextStyle(
+                    color: kTextMuted,
+                    fontSize: kFontMD,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ))),
+      ],
     );
   }
 }
