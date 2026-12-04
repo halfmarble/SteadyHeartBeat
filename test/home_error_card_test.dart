@@ -22,6 +22,13 @@ import 'package:steady_heart_beat/services/workout_service.dart';
 
 import 'helpers/fakes.dart';
 
+/// The AirPods Heart Rate tip, word for word, in the three cards that carry it
+/// (start failed, AirPods not found, no reading).
+const _kHrSwitchTip =
+    'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure '
+    'it\'s turned on. This is the AirPods\' own sensor switch, separate from '
+    'allowing Apple Health access.';
+
 /// Health access is refused at Start.
 class _DeniedWorkoutService extends FakeWorkoutService {
   @override
@@ -194,21 +201,25 @@ void main() {
       message: 'Health access denied.',
       start: (WidgetTester t) => _startedProvider(t, _DeniedWorkoutService()),
       firstTwoEverywhere: true,
+      hrTip: false,
     ),
     (
       message: "Couldn't start the workout session.",
       start: (WidgetTester t) => _startedProvider(t, _NoSessionWorkoutService()),
       firstTwoEverywhere: false,
+      hrTip: false,
     ),
     (
       message: 'Something went wrong starting the workout.',
       start: (WidgetTester t) => _startedProvider(t, _ThrowingWorkoutService()),
       firstTwoEverywhere: false,
+      hrTip: true,
     ),
     (
       message: 'Heart rate not detected.',
       start: _noReadingProvider,
       firstTwoEverywhere: false,
+      hrTip: true,
     ),
   ];
   final layouts = [
@@ -245,6 +256,8 @@ void main() {
         for (final step in steps) {
           expect(find.text(step), findsOneWidget, reason: step);
         }
+        // The Heart Rate tip, whole, where the card carries it.
+        expect(steps.contains(_kHrSwitchTip), e.hrTip, reason: e.message);
         expect(find.text('Open Settings'), findsNothing);
         if (c.metrics) {
           // The steps take the readiness metrics' place.
@@ -332,6 +345,8 @@ void main() {
               ? "AirPods aren't active on this iPhone."
               : 'AirPods not found!');
       expect(provider.errorSteps, isNotEmpty);
+      // "AirPods not found!" carries the Heart Rate tip, whole.
+      expect(provider.errorSteps.contains(_kHrSwitchTip), !connected);
 
       expect(find.text('TRY THIS'), findsNothing);
       // The dialog that lists them.
@@ -339,6 +354,84 @@ void main() {
       expect(find.text(provider.errorSteps.first), findsOneWidget);
       // (The dialog itself overflows in the test font, on main too.)
       _expectNoIdleViewOverflow(reports);
+      await _finish(tester, provider);
+    });
+  }
+
+  // The dialog's steps scroll: the longest list ("AirPods not found!", with
+  // the Heart Rate tip) at the largest text size still leaves Got It on
+  // screen and inside the dialog, and every step reachable.
+  for (final c in [
+    (name: 'portrait', size: _kSmallPhone, scale: 1.0),
+    (name: 'portrait, largest text', size: _kSmallPhone, scale: 1.4),
+    (name: 'landscape', size: const Size(667, 375), scale: 1.0),
+    (name: 'landscape, largest text', size: const Size(667, 375), scale: 1.4),
+  ]) {
+    testWidgets('the "AirPods not found!" dialog fits (${c.name})',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      late WorkoutProvider provider;
+      await tester.runAsync(() async {
+        provider = WorkoutProvider(
+            workout: _AirPodsWorkoutService(connected: false),
+            tts: FakeTtsService());
+        await provider.initialized;
+      });
+      // The dialog is pushed above the home screen's MediaQuery, so its text
+      // size is set where the dialog reads it: the view's.
+      tester.platformDispatcher.textScaleFactorTestValue = c.scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pumpHome(tester, provider, size: c.size, textScale: c.scale);
+      final reports = await _layoutReports(() async {
+        await tester.runAsync(() => provider.start());
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      });
+      expect(provider.errorMessage, 'AirPods not found!');
+      expect(provider.errorSteps, contains(_kHrSwitchTip));
+      // The dialog gets this case's text size.
+      expect(
+          MediaQuery.textScalerOf(tester.element(find.text('Got It')))
+              .scale(10),
+          closeTo(10 * c.scale, 0.001));
+      // No layout error from the dialog (an overflow names the widget's
+      // place in home_screen.dart, not the dialog's class).
+      expect(reports.where((r) => r.contains('lib/screens/home_screen.dart')),
+          isEmpty,
+          reason: reports.join('\n'));
+      // Got It whole, on screen and inside the dialog's box.
+      final box = tester.getRect(find
+          .ancestor(
+              of: find.text('Got It'),
+              matching: find.byWidgetPredicate((w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).color == kDialogBg))
+          .first);
+      final gotIt = tester.getRect(find.text('Got It'));
+      expect(gotIt.bottom, lessThanOrEqualTo(c.size.height));
+      expect(gotIt.bottom, lessThanOrEqualTo(box.bottom + 0.5));
+      // Each step can be scrolled to: its first line comes into view (in the
+      // test font a step can be taller than the box), and at the end of the
+      // scroll the last step is whole.
+      for (final step in provider.errorSteps) {
+        await tester.ensureVisible(find.text(step));
+        await tester.pump();
+        expect(_startsInView(tester, find.text(step), c.size), isTrue,
+            reason: step);
+      }
+      // A finger scrolls them: back to the top, then a drag reaches the end.
+      final last = find.text(provider.errorSteps.last);
+      final scroll =
+          find.ancestor(of: last, matching: find.byType(Scrollable)).first;
+      final position = tester.state<ScrollableState>(scroll).position;
+      position.jumpTo(0);
+      await tester.pump();
+      await tester.drag(scroll, const Offset(0, -10000));
+      await tester.pump();
+      expect(position.pixels, position.maxScrollExtent);
+      expect(_visible(tester, last, c.size), isTrue);
       await _finish(tester, provider);
     });
   }
@@ -401,7 +494,7 @@ void main() {
     expect(provider.errorSteps, [
       'Make sure both AirPods are in your ears.',
       'Go to Settings → Privacy & Security → Health → SteadyHeartBeat and tap Turn On All.',
-      'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+      _kHrSwitchTip,
       'Come back and tap Start Workout again.',
     ]);
     // One line, with the error's type, its code and message, and the app's

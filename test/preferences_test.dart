@@ -39,9 +39,21 @@ void main() {
   // ── 1. Default value ──────────────────────────────────────────────────────
 
   group('workout type — default', () {
-    test('defaults to boxing when no prefs stored', () async {
+    test('defaults to walking when no prefs stored', () async {
       final p = await makeProvider();
-      expect(p.selectedWorkoutType, WorkoutType.boxing);
+      expect(p.selectedWorkoutType, WorkoutType.walking);
+    });
+
+    test('is walking before the saved settings load (the first frame)',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final p = WorkoutProvider(
+        tts: FakeTtsService(),
+        workout: FakeWorkoutService(),
+      );
+      // Read before any await: _loadPrefs has not set it yet.
+      expect(p.selectedWorkoutType, WorkoutType.walking);
+      await p.initialized;
     });
   });
 
@@ -68,9 +80,9 @@ void main() {
       expect(p.selectedWorkoutType, WorkoutType.boxing);
     });
 
-    test('unknown stored value falls back to boxing', () async {
+    test('unknown stored value falls back to walking', () async {
       final p = await makeProvider(storedWorkoutType: 'ultramarathon');
-      expect(p.selectedWorkoutType, WorkoutType.boxing);
+      expect(p.selectedWorkoutType, WorkoutType.walking);
     });
   });
 

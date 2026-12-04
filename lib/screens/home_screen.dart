@@ -309,40 +309,46 @@ class _AirPodsWarningDialog extends StatelessWidget {
             ]),
             if (steps.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: kDialogBgLight,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: kZone3.withAlpha(0x44)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var i = 0; i < steps.length; i++)
-                      Padding(
-                        padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('→  ',
-                                style: TextStyle(
-                                    color: kZone3,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700)),
-                            Expanded(
-                              child: Text(
-                                steps[i],
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: kFontMD,
-                                    height: 1.5),
-                              ),
+              // The steps scroll when they do not fit (a small phone at a
+              // large text size), so the title and Got It stay in view.
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: kDialogBgLight,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: kZone3.withAlpha(0x44)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < steps.length; i++)
+                          Padding(
+                            padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text('→  ',
+                                    style: TextStyle(
+                                        color: kZone3,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700)),
+                                Expanded(
+                                  child: Text(
+                                    steps[i],
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: kFontMD,
+                                        height: 1.5),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
-                  ],
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

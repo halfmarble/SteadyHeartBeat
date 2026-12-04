@@ -140,6 +140,7 @@ void main() {
       expect(p.totalRounds, 12);
       expect(p.useImperial, true);
       expect(p.saveToHealth, true);
+      expect(p.selectedWorkoutType, WorkoutType.walking);
       p.dispose();
     } finally {
       debugPrint = saved;

@@ -20,6 +20,12 @@ import '../plus_binding.dart';
 
 enum MonitoringState { idle, starting, running, error, stopped }
 
+/// The error cards' AirPods Heart Rate tip, one string so the three cards
+/// stay in step; its last sentence is the HR dialog's ([kAirPodsHrSwitchNote]).
+const _kHrSwitchTip =
+    'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure '
+    'it\'s turned on. $kAirPodsHrSwitchNote';
+
 enum WorkoutType { walking, hiking, running, cycling, other, boxing }
 
 extension WorkoutTypeX on WorkoutType {
@@ -150,7 +156,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // Workout type chosen before starting
-  WorkoutType selectedWorkoutType = WorkoutType.boxing;
+  WorkoutType selectedWorkoutType = WorkoutType.walking;
 
   // Session timestamps
   DateTime? sessionStart;
@@ -565,9 +571,9 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
     plus.loadPrefs(prefs);
     useImperial = prefs.typed<bool>('useImperial') ?? true;
     saveToHealth = prefs.typed<bool>('saveToHealth') ?? true;
-    final wt = prefs.typed<String>('workoutType') ?? 'boxing';
+    final wt = prefs.typed<String>('workoutType') ?? 'walking';
     selectedWorkoutType = WorkoutType.values.firstWhere(
-      (t) => t.hkKey == wt, orElse: () => WorkoutType.boxing);
+      (t) => t.hkKey == wt, orElse: () => WorkoutType.walking);
   }
 
   Future<void> _loadPrefs() async {
@@ -1289,7 +1295,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
       _setError('Something went wrong starting the workout.', [
         'Make sure both AirPods are in your ears.',
         'Go to Settings → Privacy & Security → Health → SteadyHeartBeat and tap Turn On All.',
-        'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+        _kHrSwitchTip,
         'Come back and tap Start Workout again.',
       ]);
     }
@@ -1361,7 +1367,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
             'Make sure your AirPods are in your ears.',
             'Put them back in the case, close the lid, count to 10, then open and put them in again.',
             'Swipe down from the top-right of your screen and check that Bluetooth is on.',
-            'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+            _kHrSwitchTip,
             'Check that both buds are charged — below 20% and some features stop working.',
           ]);
         } else {
@@ -1432,7 +1438,7 @@ class WorkoutProvider extends ChangeNotifier with WidgetsBindingObserver {
           'AirPods Pro 3 (or newer) are required — earlier AirPods don\'t have the sensor.',
           'If you have AirPods Pro 3: check your ear tip size. Try the next size up for a snugger fit — the sensor is on the tip, not the stem.',
           'Dry your ears — moisture or earwax can block the optical sensor.',
-          'Go to Settings → [your AirPods name] → Privacy → Heart Rate and make sure it\'s turned on.',
+          _kHrSwitchTip,
           'Take one earbud out and reseat it firmly.',
           'Give it 15 seconds — the sensor takes a moment to lock on.',
         ]);

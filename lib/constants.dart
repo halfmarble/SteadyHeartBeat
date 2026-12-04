@@ -15,6 +15,11 @@ const Color kErrorBorder = Color(0xFF3A1A1A);
 // without taking over the screen.
 const Color kErrorSnackBg   = Color(0xFF8B0000);  // red — save failures, hard errors
 const Color kWarningSnackBg = Color(0xFF5C4500);  // amber-brown — non-blocking warnings
+/// Said after the AirPods Heart Rate Settings tip, in the HR dialog
+/// (hr_on_notice.dart) and the error cards (workout_provider.dart).
+const String kAirPodsHrSwitchNote = "This is the AirPods' own sensor switch, "
+    'separate from allowing Apple Health access.';
+
 const Color kDialogBg       = Color(0xFF1A1500);  // amber-brown — AirPods warning dialog body
 const Color kDialogBgLight  = Color(0xFF252000);  // amber-brown — AirPods dialog ⓘ icon row
 
